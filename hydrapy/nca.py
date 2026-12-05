@@ -244,6 +244,73 @@ void main() {
 """
 
 
+def export_simtexture_glsl(model: NCAModel, *, rate: float = 0.5,
+                           seed: float = 0.0) -> dict[str, str]:
+    """Compile a four-channel rule for uzdoom-nullrun's OpenGL SimTexture ABI.
+
+    Returns ``step`` and ``display`` GLSL 330 sources; the caller writes these
+    into a PK3 and names them in a simulationtexture definition. One simulation
+    update is one NCA step (``time / dt`` supplies the zero-based step index).
+    Initialization clears state without advancing the rule. Seeds apply after
+    the update: negative amount erases all four channels in the disc, positive
+    amount adds to seedChannels[i]. No perturbation or paint input is exported.
+
+    State and RGB projection match step_np/visible; no delta or luminance clamp
+    is added. Safety depends on the trained rule and must be checked on capture.
+    Floating-point stochastic hashes can differ between CPU and GPU; use rate=1
+    for numerical parity checks independent of the update mask.
+    """
+    if model.channels != 4:
+        raise ValueError("SimTexture requires exactly four NCA channels")
+    if (not np.isfinite(rate) or not 0 <= rate <= 1 or not np.isfinite(seed)
+            or abs(seed) > float(np.finfo(np.float32).max) / 131.0):
+        raise ValueError("rate must be in [0, 1] and seed * 131 must fit a finite GLSL float")
+    if not all(np.isfinite(x).all() for x in (model.w1, model.b1, model.w2)):
+        raise ValueError("NCA weights must be finite")
+    # Reuse the network emitter so perception order and sparse weight handling
+    # cannot diverge from HydraPy's regular shader.
+    body = step_glsl(model, 0).split("void main() {", 1)[1]
+    body = body.split("  {\n  vec4 x = clamp", 1)[0]
+    body = body.replace("1.0 / res", "1.0 / vec2(textureSize(previousState, 0))")
+    body = body.replace("texture2D(s0,", "texture(previousState,")
+    header = """#version 330 core
+in vec2 uv;
+out vec4 fragColor;
+uniform sampler2D previousState;
+uniform float time, dt;
+uniform bool initializing;
+uniform int seedCount;
+uniform vec4 seeds[32];
+uniform int seedChannels[32];
+float _h31(vec3 p3) { p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
+"""
+    constants = (f"const float rate = {_f(rate)}, seed = {_f(seed)};\n"
+                 "void main() {\n"
+                 "  if (initializing) { fragColor = vec4(0.0); return; }\n"
+                 "  float stepIndex = floor(time / dt + 0.5);\n")
+    tail = """  vec4 x = clamp(texture(previousState, uv) + o0, -3.0, 3.0);
+  for (int i = 0; i < min(seedCount, 32); ++i) {
+    vec2 d = abs(uv - fract(seeds[i].xy));
+    d = min(d, 1.0 - d);
+    if (length(d) < seeds[i].z) {
+      if (seeds[i].w < 0.0) x = vec4(0.0);
+      else x[clamp(seedChannels[i], 0, 3)] += seeds[i].w;
+    }
+  }
+  fragColor = x;
+}
+"""
+    display = """#version 330 core
+in vec2 uv;
+out vec4 fragColor;
+uniform sampler2D state;
+void main() {
+  fragColor = vec4(clamp(texture(state, uv).rgb + 0.5, 0.0, 1.0), 1.0);
+}
+"""
+    return {"step": header + constants + body + tail, "display": display}
+
+
 def shader_header(precision: str = "highp") -> str:
     from .noise import GLSL_NOISE
     return f"precision {'highp' if precision == 'mixed' else precision} float;\n" + GLSL_NOISE + "\n"
