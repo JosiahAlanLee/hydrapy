@@ -1103,7 +1103,7 @@ def _suspend_resource(resource):
             resource.stream.stop()
             resource.stream.close()
             resource.stream = None
-    elif isinstance(resource, (Link, Midi, OscIn)):
+    elif isinstance(resource, (Link, Midi, OscIn)) or hasattr(resource, "close"):
         resource.close()
     resource._resource_state = "pending"
 
