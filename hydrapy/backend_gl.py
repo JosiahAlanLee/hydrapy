@@ -200,7 +200,9 @@ class GLRenderer:
     def _compiled(self, prog, key):
         if (prog.output.name, key) not in self._variants:
             self._variants[(prog.output.name, key)] = self._build(
-                compile_output(prog.output, self.patch, precision=self.precision, skip=key))
+                # from the snapshot: reset_patch() may have given this Output to another patch since
+                compile_output(prog.output, self.patch, precision=self.precision, skip=key,
+                               chain=self._chains[prog.output.name]))
         return self._variants[(prog.output.name, key)]
 
     def _variant(self, prog, value):

@@ -436,14 +436,18 @@ class _Compiler:
         return frag
 
 
-def compile_output(output: Output, patch: Optional[Patch] = None, precision: str = "highp", skip=frozenset()) -> Program:
-    """``skip``: ids of transforms to leave out — ones ``gates`` reports at their identity value."""
-    if output.chain is None:
+def compile_output(output: Output, patch: Optional[Patch] = None, precision: str = "highp", skip=frozenset(),
+                   chain: Optional[Chain] = None) -> Program:
+    """``skip``: ids of transforms to leave out — ones ``gates`` reports at their identity value.
+    ``chain``: compile this instead of what ``output`` holds now (a renderer's snapshot: the global
+    outputs are reused by the next patch)."""
+    chain = output.chain if chain is None else chain
+    if chain is None:
         raise ValueError(f"{output.name} has no chain assigned")
     prog = Program(output=output, precision=precision)
     c = _Compiler(prog, patch, skip)
     c.sampler_uniform(output, "prevBuffer")  # always available for prev()
-    c.add_pass(output.name, c.gen(output.chain))
+    c.add_pass(output.name, c.gen(chain))
     return prog.finish()
 
 
