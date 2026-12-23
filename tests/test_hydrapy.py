@@ -730,6 +730,32 @@ def test_gl_variants_skip_faded_branches_and_match_the_full_program():
     fast.release(); full.release()
 
 
+@pytest.mark.skipif(not _gl_available(), reason="no GL")
+@pytest.mark.parametrize("reused", [True, False])
+def test_gl_variants_keep_their_own_chain_after_reset_patch(reused):
+    # reset_patch() reuses the global outputs, so a renderer that outlives it must not compile from them
+    from hydrapy.backend_gl import GLRenderer
+    amount = Fn(lambda c: 0.5 if c.time < 0.5 else 0.0)
+    def build(ctx=None):
+        p = reset_patch(size=(32, 18))
+        osc(8, 0.1, 1.2).modulate(noise(3), amount).out(p.o0)
+        return GLRenderer(p, size=(32, 18), fps=10, ctx=ctx)
+    fast = build()
+    full = build(fast.ctx)                                     # one context: reads go to whichever is current
+    full.specialise = False
+    fast.step(0.0), full.step(0.0)
+    try:
+        q = reset_patch(size=(32, 18))
+        if reused:
+            solid(0, 0, 0).out(q.o0)
+        fast.step(1.0), full.step(1.0)                         # the first idle frame compiles the variant
+        assert any(k for (_, k) in fast._variants)
+        assert np.array_equal(fast.read_rgba(), full.read_rgba())
+    finally:
+        fast.release(), full.release()
+        reset_patch()
+
+
 @pytest.mark.skipif(not _gl_available(), reason="no OpenGL context")
 def test_prewarm_compiles_the_score_before_the_first_frame():
     from hydrapy.backend_gl import GLRenderer
