@@ -35,6 +35,7 @@ hydrapy/signals.py     Lfo/Seq/Clock/Env/SH/Drift/Fn/Audio, with JS emission
 hydrapy/backend_np.py  CPU renderer
 hydrapy/glsl.py        chain -> multi-pass GLSL compiler
 hydrapy/backend_gl.py  moderngl renderer, headless and windowed
+hydrapy/compare.py     fixed-frame CPU/GPU metrics and pixel-diff reports
 hydrapy/ops_paint.py   painted-film ops: stain alpha drops crackle veins scratches dust bleed bake pan
 hydrapy/ops_3d.py      plane3d sphere3d cylinder3d
 hydrapy/ops_glitch.py  tear, shred (entropy-locked glitch feedback)
@@ -67,6 +68,16 @@ docs/tour.py           renders docs/tour.mp4, the feature tour
 docs/optable.py        regenerates docs/operators.md from the registry
 tests/                 tests including CPU/GPU parity, exports and audio timing
 ```
+
+## Compare CPU and GLSL frames
+
+```sh
+hydrapy compare patches/03_feedback_rd.py --time 2 --warmup 30 --size 320x180 -o build/compare
+```
+
+The command loads the patch twice so mutable feedback and probes are independent, renders the same warm-up timestamps on NumPy and GLSL, then writes `cpu.png`, `glsl.png`, an amplified absolute `diff.png`, and `report.json`. The report records frame hashes, per-channel and whole-frame error, differing-pixel counts, the tolerance threshold, and all timing/sampling options. `--threshold 2` counts pixels whose largest channel difference is at most 2 as matching; it does not hide the raw error metrics. `--diff-scale` controls only the visualization.
+
+A nonzero difference is diagnostic evidence, not automatic proof of a bug: floating-point rounding, texture filtering, unsupported operations, external inputs, and stateful feedback can all diverge. Use a fixed size and deterministic patch, and inspect the images alongside the report.
 
 ## Check a change
 
