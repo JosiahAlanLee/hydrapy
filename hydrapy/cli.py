@@ -2,6 +2,7 @@
 
     hydrapy render patch.py -o out.gif --seconds 6 --fps 30 --size 320x180 [--gpu]
     hydrapy render patch.py -o out.mp4 --seconds 30 --size 1280x720 --gpu
+    hydrapy compare patch.py --time 2 -o comparison  # NumPy/GLSL metrics + PNGs
     hydrapy html   patch.py -o patch.html
     hydrapy hydra  patch.py            # print the Hydra JS
     hydrapy glsl   patch.py            # print the fragment shader(s)
@@ -110,6 +111,18 @@ def main(argv=None):
     r.add_argument("--nearest", action="store_true", help="nearest-neighbour texture sampling (CPU)")
     r.add_argument("--encoder", default="auto", help="H.264 encoder: auto, software, nvenc, videotoolbox, qsv, amf, vaapi (or FFmpeg name)")
 
+    c = sub.add_parser("compare", help="compare fixed NumPy and GLSL frames; write metrics and diff PNGs")
+    c.add_argument("patch")
+    c.add_argument("-o", "--out", default="comparison", help="report directory (default: comparison)")
+    c.add_argument("--time", type=float, default=0.0, help="fixed frame time in seconds")
+    c.add_argument("--fps", type=float, default=30.0)
+    c.add_argument("--size", type=parse_size, default=None)
+    c.add_argument("--warmup", type=int, default=0, help="matching frames to render before --time")
+    c.add_argument("--threshold", type=int, default=0, help="per-channel difference tolerated as a match (0..255)")
+    c.add_argument("--diff-scale", type=int, default=8, help="absolute-diff PNG amplification (1..255)")
+    c.add_argument("--nearest", action="store_true", help="nearest-neighbour texture sampling (CPU)")
+    c.add_argument("--compute", action="store_true", help="try experimental GL compute kernels")
+
     e = sub.add_parser("encoders", help="test H.264 encoders on this machine with a real frame")
     e.add_argument("--size", type=parse_size, default=(1280, 720))
     e.add_argument("--fps", type=float, default=30.0)
@@ -162,10 +175,10 @@ def main(argv=None):
     fh.add_argument("--pixel-ratio", type=float, default=1.0)
     fh.add_argument("--no-zip", action="store_true")
 
-    for sp in (r, h, lv, fh):
+    for sp in (r, h, lv, fh, c):
         sp.add_argument("--fast-noise", action="store_true",
                         help="GPU noise() from a texture lookup: cheaper, similar but not identical (set_fast_noise)")
-    for sp in (r, h, lv, an, fh):
+    for sp in (r, h, lv, an, fh, c):
         sp.add_argument("--fxhash", default=None, help="the hash a Mint previews (sets FXHASH)")
         sp.add_argument("--fxparam", action="append", default=[], metavar="ID=VALUE",
                         help="an fx(params) value for a Mint's preview (repeatable; sets FXPARAMS)")
@@ -363,6 +376,22 @@ def main(argv=None):
         return p
 
     patch = loaded()
+
+    if a.cmd == "compare":
+        import json
+        from .compare import compare_patches
+        try:
+            report = compare_patches(
+                patch, loaded(), a.out, time=a.time, fps=a.fps, size=a.size,
+                warmup=a.warmup, threshold=a.threshold, diff_scale=a.diff_scale,
+                nearest=a.nearest, compute=a.compute, fast_noise=a.fast_noise,
+            )
+        except (ValueError, RuntimeError, OSError, ImportError) as exc:
+            ap.exit(1, f"comparison failed: {exc}\n")
+        metrics = report["metrics"]
+        print(json.dumps(metrics, sort_keys=True))
+        print(f"wrote {a.out}/report.json, cpu.png, glsl.png and diff.png")
+        return
 
     if a.cmd == "render":
         ext = os.path.splitext(a.out)[1].lower()
