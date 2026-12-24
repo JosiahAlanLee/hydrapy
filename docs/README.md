@@ -13,6 +13,7 @@ guide for the work you want to make. Run commands from the repository root.
 | [Signals, feedback and geometry](patching.md) | LFOs, sequences, per-pixel controls, simulations, animated sources, text, SVGs and delay lines |
 | [Film, print and drawn sound](film-and-sound.md) | Painted film, image quilting, VHS, Super 8, charcoal strokes, cut paper and optical soundtracks |
 | [Grown textures, vectors and listening](ecosystem.md) | Neural cellular automata, physarum, marbling, oscilloscope/laser/plotter output, beat tracking and optical flow |
+| [Light and organic matter](lighting.md) | Radiance cascades: lamps, soft shadows, translucent bodies, sun and sky; veins, tissue, agate, structural colour |
 | [Live control and modular audio](live-io.md) | CV in/out, the painted oscillator, probes, OSC, MIDI, Ableton Link, hot reload and video out |
 | [Performance sessions](performance-sessions.md) | Beat-timed OSC clips, visible score previews, Vortex capture, child processes and the RAVE integration boundary |
 | [Gorgon tracker](gorgon-tracker.md) | Fullscreen Studio score, parameter automation, independent output windows and browser synth sketch |
@@ -42,6 +43,7 @@ guide for the work you want to make. Run commands from the repository root.
 | --- | --- |
 | [Feature tour](tour.mp4) · [contact sheet](tour_contact.png) | `python docs/tour.py` |
 | [Demoscene preview](demoscene_preview.mp4) · [contact sheet](demoscene_preview.png) | `python docs/demoscene_demo.py --out demo.mp4 --contact demo.png` |
+| [Light and organic matter](lighting_preview.mp4) | `python docs/lighting_demo.py` |
 | [Drawn soundtrack](ornament_sound.mp4) | Render [patch 25](../patches/25_ornament_sound.py) with audio |
 | Animated cellular and geometry sources | `python docs/generative_demo.py --out generative_demo.mp4` |
 | [Bullfrog, in layers](bullfrog-layers.md): how Hydra layers, one technique at a time | `python docs/bullfrog_layers.py Bullfrog.flac -o bullfrog_layers.mp4` (your copy of the track) |
