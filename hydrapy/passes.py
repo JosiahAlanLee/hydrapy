@@ -3,21 +3,26 @@
 A ``PassTexture`` describes its GPU work as data. ``plan()`` returns::
 
     targets   name -> {"w", "h", "n": colour attachments (1-3), "linear": bool} or {"frame": True, "n": 1}
-    tables    name -> {"w", "h", "data": flat float list}: constant float textures, one value per texel
+    tables    name -> {"w", "h", "data"}: constant float textures. data is a flat list (one value per texel)
+              or a float32 array (h, w, 4)
     programs  name -> GLSL ES 3.00 fragment source, without the #version line
     passes    [{"prog", "out", "ints": {uniform: int}, "tex": {sampler: "target:attachment" | "#table" | "@input"}}]
 
 Passes run in order, each covering its target (or the ``vp`` = (w, h) corner of it). The texture's value is
 the target called ``view``. ``inputs`` maps a name to an output (or None), ``params`` maps a name to a signal;
-every parameter is a float uniform of the same name, sent to whichever programs declare it.
+every parameter is a float uniform of the same name, sent to whichever programs declare it, as are ``time``,
+``resolution`` (the target's size) and ``frame`` (the whole picture's).
 
 The passes run just before the first output that samples the texture is drawn, once per frame. An input on
 a lower-numbered output is therefore this frame's picture; one on a higher-numbered output is the last frame's.
 """
 from __future__ import annotations
 
+import base64
 import math
 from typing import Optional
+
+import numpy as np
 
 from .core import Output, Texture
 
@@ -42,7 +47,10 @@ class PassTexture(Texture):
     # -- HTML export ------------------------------------------------------------
     def pass_spec(self) -> dict:
         p = self.plan()
-        return {"name": self.name, "targets": p["targets"], "tables": p["tables"],
+        tables = {k: t if isinstance(t["data"], list) else
+                  {"w": t["w"], "h": t["h"], "rgba": base64.b64encode(np.asarray(t["data"], "<f4").tobytes()).decode("ascii")}
+                  for k, t in p["tables"].items()}
+        return {"name": self.name, "targets": p["targets"], "tables": tables,
                 "programs": {k: ES_HEADER + v for k, v in p["programs"].items()}, "passes": p["passes"],
                 "inputs": {k: (o.name if o is not None else None) for k, o in self.inputs.items()},
                 "params": {k: s.js() for k, s in self.params.items()}}
@@ -72,7 +80,9 @@ class PassTexture(Texture):
             ctx.clear(0.0, 0.0, 0.0, 0.0)
             res["targets"][name] = {"tex": texs, "fbo": fbo, "size": size}
         for name, t in plan["tables"].items():
-            tex = ctx.texture((t["w"], t["h"]), 1, data=array("f", t["data"]).tobytes(), dtype="f4")
+            flat = isinstance(t["data"], list)
+            data = array("f", t["data"]).tobytes() if flat else np.ascontiguousarray(t["data"], np.float32).tobytes()
+            tex = ctx.texture((t["w"], t["h"]), 1 if flat else 4, data=data, dtype="f4")
             tex.filter = (near, near)
             res["tables"][name] = tex
         for name, src in plan["programs"].items():
@@ -113,6 +123,7 @@ class PassTexture(Texture):
             for k, v in values.items():
                 r._set(prog, k, v)
             r._set(prog, "resolution", (float(t["size"][0]), float(t["size"][1])))
+            r._set(prog, "frame", (float(r.size[0]), float(r.size[1])))
             vao.render(r.gl.TRIANGLES)
 
     def gl_texture(self, r):

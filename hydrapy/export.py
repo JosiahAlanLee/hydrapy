@@ -3,6 +3,7 @@ Hydra JavaScript, and a self-contained WebGL HTML page that runs the patch live.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import mimetypes
 import os
@@ -616,6 +617,12 @@ def build_spec(patch: Optional[Patch] = None, pixel_ratio: float = 1.0, size: Op
         for u in prog.sampler_uniforms:
             if hasattr(u.source, "pass_spec") and u.source.name not in solvers:
                 solvers[u.source.name] = u.source.pass_spec()
+    blobs = {}                                   # float tables, stored once however many textures share them
+    for spec in solvers.values():
+        for table in spec["tables"].values():
+            if "rgba" in table:
+                key = hashlib.sha256(table["rgba"].encode()).hexdigest()[:16]
+                blobs[key], table["rgba"] = table["rgba"], key
     return {
         "display": patch.display.name,
         "bpm": patch.bpm,
@@ -632,6 +639,7 @@ def build_spec(patch: Optional[Patch] = None, pixel_ratio: float = 1.0, size: Op
         "ncas": ncas,
         "physarum": sims,
         "solvers": list(solvers.values()),
+        "blobs": blobs,
         "cameras": cameras,
         "audio": audio,
         "pixelRatio": pixel_ratio,
@@ -1241,7 +1249,11 @@ RUNTIME_JS = AUDIO_HELPERS_JS + NOISE_TEXTURE_JS + r"""
       var t = cfg.tables[name], tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, t.w, t.h, 0, gl.RED, gl.FLOAT, new Float32Array(t.data));
+      if (t.rgba) {
+        var raw = atob(SPEC.blobs[t.rgba]), bytes = new Uint8Array(raw.length);
+        for (var b = 0; b < raw.length; b++) bytes[b] = raw.charCodeAt(b);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, t.w, t.h, 0, gl.RGBA, gl.FLOAT, new Float32Array(bytes.buffer));
+      } else gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, t.w, t.h, 0, gl.RED, gl.FLOAT, new Float32Array(t.data));
       filtering(gl.NEAREST, gl.CLAMP_TO_EDGE);
       s.tables[name] = tex;
     });
@@ -1300,6 +1312,7 @@ RUNTIME_JS = AUDIO_HELPERS_JS + NOISE_TEXTURE_JS + r"""
       Object.keys(ps.ints).forEach(function(k){ if (prog.locs[k]) gl.uniform1i(prog.locs[k], ps.ints[k]); });
       Object.keys(values).forEach(function(k){ if (prog.locs[k]) gl.uniform1f(prog.locs[k], values[k]); });
       if (prog.locs.resolution) gl.uniform2f(prog.locs.resolution, t.w, t.h);
+      if (prog.locs.frame) gl.uniform2f(prog.locs.frame, fw, fh);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     });
   }
