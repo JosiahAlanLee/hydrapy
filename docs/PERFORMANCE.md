@@ -7,6 +7,13 @@ Use the GL backend for 1080p/4K work. Rendering and video compression are separa
 falling back to software. Check the reported renderer as well as the encoder.
 `llvmpipe` is CPU software OpenGL, even when the GL backend is selected.
 
+## CPU renderer threads
+
+`noise()`, `voronoi()` and every operator built on simplex noise work through the
+frame in bands of rows on half the available cores, up to 8. The picture is the
+same bit for bit. Set `HYDRAPY_THREADS=1` to use one core, or a higher number to
+use more.
+
 ## Measure your machine
 
 Run from the repository root with the GPU extra installed:

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from .bands import by_bands
+
 
 def _mod289(x):
     return x - np.floor(x * (1.0 / 289.0)) * 289.0
@@ -26,7 +28,10 @@ def snoise3(v: np.ndarray) -> np.ndarray:
     Evaluated in float32 on purpose: the permutation hash is precision-sensitive and
     float32 is what the GPU does, so both backends land on the same noise.
     """
-    v = np.asarray(v, dtype=np.float32)
+    return by_bands(_snoise3, np.asarray(v, dtype=np.float32))
+
+
+def _snoise3(v: np.ndarray) -> np.ndarray:
     Cx, Cy = 1.0 / 6.0, 1.0 / 3.0
     vx, vy, vz = v[..., 0], v[..., 1], v[..., 2]
 
