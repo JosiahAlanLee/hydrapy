@@ -12,6 +12,7 @@ import math
 import numpy as np
 
 from .core import Input, Op, register
+from .bands import by_bands
 from .noise import bayer4, h11, h21, h22, h31, hash11, hash21, hash22, hash31, hsv_to_rgb, rgb_to_hsv, snoise3
 
 TAU = 6.283185307179586
@@ -95,11 +96,20 @@ register(Op("noise", "src", [F("scale", 10), F("offset", 0.1)], hydra=True, np=_
 
 def _np_voronoi(st, scale, speed, blending, env):
     p = st * bc(scale, st)[..., None]
+    tspeed = bc(env.time * speed, st)[..., None]
+    near = by_bands(_voronoi_cells, p, np.broadcast_to(tspeed, p.shape[:2] + tspeed.shape[2:]))
+    m_dist, m_point = near[..., 0], near[..., 1:]
+    color = m_point[..., 0] * 0.3 + m_point[..., 1] * 0.6
+    color = color * (1.0 - blending * m_dist)
+    return grey(color, st)
+
+
+def _voronoi_cells(p, tspeed):
+    """(..., 3): the distance to the nearest moving point, and that point."""
     i_st = np.floor(p)
     f_st = p - i_st
-    m_dist = np.full(st.shape[:2], 10.0, dtype=np.float32)
-    m_point = np.zeros(st.shape, dtype=np.float32)
-    tspeed = bc(env.time * speed, st)[..., None]
+    m_dist = np.full(p.shape[:2], 10.0, dtype=np.float32)
+    m_point = np.zeros(p.shape, dtype=np.float32)
     for j in (-1, 0, 1):
         for i in (-1, 0, 1):
             neighbor = np.array([i, j], dtype=np.float32)
@@ -110,9 +120,7 @@ def _np_voronoi(st, scale, speed, blending, env):
             closer = dist < m_dist
             m_dist = np.where(closer, dist, m_dist)
             m_point = np.where(closer[..., None], pt, m_point)
-    color = m_point[..., 0] * 0.3 + m_point[..., 1] * 0.6
-    color = color * (1.0 - blending * m_dist)
-    return grey(color, st)
+    return np.concatenate([m_dist[..., None], m_point], axis=-1)
 
 
 register(Op("voronoi", "src", [F("scale", 5), F("speed", 0.3), F("blending", 0.3)], hydra=True, np=_np_voronoi,
