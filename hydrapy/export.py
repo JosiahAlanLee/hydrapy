@@ -611,6 +611,11 @@ def build_spec(patch: Optional[Patch] = None, pixel_ratio: float = 1.0, size: Op
         for u in prog.sampler_uniforms:
             if hasattr(u.source, "gl_step") and hasattr(u.source, "spec") and u.source.name not in [x["name"] for x in sims]:
                 sims.append(u.source.spec(precision))
+    solvers = {}
+    for prog in programs:
+        for u in prog.sampler_uniforms:
+            if hasattr(u.source, "pass_spec") and u.source.name not in solvers:
+                solvers[u.source.name] = u.source.pass_spec()
     return {
         "display": patch.display.name,
         "bpm": patch.bpm,
@@ -626,6 +631,7 @@ def build_spec(patch: Optional[Patch] = None, pixel_ratio: float = 1.0, size: Op
         "banks": banks,
         "ncas": ncas,
         "physarum": sims,
+        "solvers": list(solvers.values()),
         "cameras": cameras,
         "audio": audio,
         "pixelRatio": pixel_ratio,
@@ -1225,11 +1231,85 @@ RUNTIME_JS = AUDIO_HELPERS_JS + NOISE_TEXTURE_JS + r"""
     gl.viewport(0, 0, W, H);
   }
 
+  // multi-pass textures (Radiance): a list of passes from Python, run just before an output that samples them
+  var solvers = {};
+  (SPEC.solvers || []).forEach(function(cfg){
+    if (!(isGL2 && floatOK)) { fail(cfg.name + ' needs WebGL2 float render targets'); return; }
+    var s = {cfg: cfg, targets: {}, tables: {}, programs: {}, params: {}, stamp: null, frame: null};
+    Object.keys(cfg.targets).forEach(function(name){ if (!cfg.targets[name].frame) s.targets[name] = layers(cfg.targets[name].w, cfg.targets[name].h, cfg.targets[name]); });
+    Object.keys(cfg.tables).forEach(function(name){
+      var t = cfg.tables[name], tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, t.w, t.h, 0, gl.RED, gl.FLOAT, new Float32Array(t.data));
+      filtering(gl.NEAREST, gl.CLAMP_TO_EDGE);
+      s.tables[name] = tex;
+    });
+    Object.keys(cfg.programs).forEach(function(name){
+      var p = program(cfg.programs[name]), locs = {}, n = p ? gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) : 0;
+      for (var i = 0; i < n; i++) { var u = gl.getActiveUniform(p, i).name; locs[u] = gl.getUniformLocation(p, u); }
+      s.programs[name] = {p: p, locs: locs};
+    });
+    Object.keys(cfg.params).forEach(function(k){ try { s.params[k] = new Function('time','bpm','__mx','__my','__fft','__vol','__flux','dt', 'return (' + cfg.params[k] + ');'); } catch (e) { fail(cfg.name + ' ' + k + ': ' + e); s.params[k] = function(){ return 0; }; } });
+    solvers[cfg.name] = s;
+  });
+  function filtering(f, wrap){
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  }
+  function layers(w, h, t){
+    var fb = gl.createFramebuffer(), texs = [], slots = [];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    for (var k = 0; k < t.n; k++) {
+      var tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      filtering(t.linear || t.frame ? gl.LINEAR : gl.NEAREST, t.frame ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + k, gl.TEXTURE_2D, tex, 0);
+      texs.push(tex); slots.push(gl.COLOR_ATTACHMENT0 + k);
+    }
+    gl.drawBuffers(slots);
+    gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT);
+    return {fb: fb, texs: texs, w: w, h: h};
+  }
+  function solve(s, time, dt){
+    if (s.stamp === time) return;
+    s.stamp = time;
+    var cfg = s.cfg, fw = Math.max(1, Math.round(W * dyn)), fh = Math.max(1, Math.round(H * dyn));
+    if (!s.targets.view || s.targets.view.w !== fw || s.targets.view.h !== fh) {
+      if (s.targets.view) { gl.deleteFramebuffer(s.targets.view.fb); s.targets.view.texs.forEach(function(t){ gl.deleteTexture(t); }); }
+      s.targets.view = layers(fw, fh, cfg.targets.view);
+    }
+    var args = [time, SPEC.bpm, mx, my, fft, vol, flux, dt], values = {time: time};
+    Object.keys(s.params).forEach(function(k){ var v = s.params[k].apply(null, args); values[k] = isFinite(v) ? v : 0; });
+    cfg.passes.forEach(function(ps){
+      var prog = s.programs[ps.prog], t = s.targets[ps.out], unit = 0;
+      if (!prog.p) return;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
+      gl.viewport(0, 0, ps.vp ? ps.vp[0] : t.w, ps.vp ? ps.vp[1] : t.h);
+      gl.useProgram(prog.p);
+      Object.keys(ps.tex).forEach(function(name){
+        var ref = ps.tex[name], tex = null, at = ref.split(':');
+        if (ref[0] === '@') { var o = cfg.inputs[ref.slice(1)]; tex = o ? outs[o].ring[0].tex : null; }
+        else if (ref[0] === '#') tex = s.tables[ref.slice(1)];
+        else tex = s.targets[at[0]].texs[+at[1]];
+        gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex);
+        if (prog.locs[name]) gl.uniform1i(prog.locs[name], unit);
+        unit++;
+      });
+      Object.keys(ps.ints).forEach(function(k){ if (prog.locs[k]) gl.uniform1i(prog.locs[k], ps.ints[k]); });
+      Object.keys(values).forEach(function(k){ if (prog.locs[k]) gl.uniform1f(prog.locs[k], values[k]); });
+      if (prog.locs.resolution) gl.uniform2f(prog.locs.resolution, t.w, t.h);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    });
+  }
+
   function bindRef(ref, delay, owner){
     if (outs[ref]) { var ring = outs[ref].ring; return ring[Math.min(delay || 0, ring.length - 2)].tex; }
     if (owner && tmps[owner + ':' + ref]) return tmps[owner + ':' + ref].tex;
     if (ncas[ref]) return ncas[ref].out.tex;
     if (sims[ref]) return sims[ref].out.tex;
+    if (solvers[ref]) return solvers[ref].targets.view.texs[0];
     if (media[ref]) {
       var m = media[ref];
       if (m.kind === 'bank') return m.texs[bankIndex(m.cfg, m.texs.length, curTime)];
@@ -1256,10 +1336,14 @@ RUNTIME_JS = AUDIO_HELPERS_JS + NOISE_TEXTURE_JS + r"""
     (SPEC.ncas || []).forEach(function(c){ if (c.damage) stack.push(c.damage); if (c.paint) stack.push(c.paint); });
     (SPEC.physarum || []).forEach(function(c){ if (c.food) stack.push(c.food); });
     while (stack.length) { var nm = stack.pop(); if (needed[nm]) continue; needed[nm] = true;
-      outputs.forEach(function(o){ if (o.name === nm) o.samplers.forEach(function(s){ if (/^o[0-3]$/.test(s.ref) && !needed[s.ref]) stack.push(s.ref); }); }); }
+      outputs.forEach(function(o){ if (o.name === nm) o.samplers.forEach(function(s){
+        if (/^o[0-3]$/.test(s.ref) && !needed[s.ref]) stack.push(s.ref);
+        if (solvers[s.ref]) { var inp = solvers[s.ref].cfg.inputs; Object.keys(inp).forEach(function(k){ if (inp[k]) stack.push(inp[k]); }); }
+      }); }); }
     if (draw) { stepNcas(time, dt); stepSims(time, dt); }
     if (draw) outputs.forEach(function(o){
       if (!needed[o.name]) return;
+      o.samplers.forEach(function(s){ if (solvers[s.ref]) solve(solvers[s.ref], time, dt); });
       var vals = o.floats.map(function(f){ var v = f.fn(time, SPEC.bpm, mx, my, fft, vol, flux, dt); return isFinite(v) ? v : 0; });
       var OW = outs[o.name].w, OH = outs[o.name].h;
       o.passes.forEach(function(p){

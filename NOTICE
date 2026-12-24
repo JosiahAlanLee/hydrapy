@@ -27,6 +27,13 @@ hydrapy/ops_fields.py, orbitVoronoi source:
   Delaunay mesh, polygon inset or cubic subdivision implementation is copied.
   This is not the De/Frag renderer.
 
+hydrapy/radiance.py:
+  Written from the mathematical derivation in docs/algorithm.md of rhrc-ts
+  (https://github.com/donpark/rhrc-ts, MIT, Copyright (c) 2026 rhrc-ts
+  contributors), revision 2b72d8374b246e7a4b4c0408485804a1096e08f3. The method
+  is Orion Reed's reciprocal holographic radiance cascades; the two leaf chord
+  constants are his tuned values. No source file was copied.
+
 The new SDF operations, curve helpers and flora adapter are hydrapy code
 under the repository's AGPL-3.0-or-later license. They do not bundle source
 from FXhash editions. The flora adapter reads the user-owned Generative_Art

@@ -122,10 +122,13 @@ class GLRenderer:
         from .nca import NCA
         self._ncas: dict = {}
         self._nca_refs, self._sims, self._keeping_up = [], [], []
+        self._solved: dict = {}              # output -> multi-pass textures (Radiance) solved just before it is drawn
         for prog in self.programs:
             for u in prog.sampler_uniforms:
                 if isinstance(u.source, NCA) and u.source not in self._nca_refs:
                     self._nca_refs.append(u.source)
+                elif hasattr(u.source, "gl_solve"):
+                    self._solved.setdefault(prog.output.name, []).append(u.source)
                 elif hasattr(u.source, "gl_step") and u.source not in self._sims:
                     self._sims.append(u.source)
                 elif hasattr(u.source, "keep_up") and u.source not in self._keeping_up:
@@ -407,6 +410,8 @@ class GLRenderer:
                 gprog.release()
         for sim in getattr(self, "_sims", []):
             sim.gl_release(self)
+        for tex in {id(t): t for ts in getattr(self, "_solved", {}).values() for t in ts}.values():
+            tex.gl_release(self)
         for n in getattr(self, "_ncas", {}).values():
             for gp, vao in n["steps"] + [n["view_prog"]]:
                 vao.release(); gp.release()
@@ -675,6 +680,8 @@ class GLRenderer:
         for prog in self.programs:
             output = prog.output
             w, h = self._osize(output.name)
+            for tex in self._solved.get(output.name, ()):
+                tex.gl_solve(self, ctx)
             for target, gprog, vao, floats, samplers in self._variant(prog, value):
                 dest = self.tmps[(output.name, target)] if target.startswith("tmp") else self.outs[output.name]["ring"][-1]
                 if vao is not None:

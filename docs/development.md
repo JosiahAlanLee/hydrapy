@@ -44,6 +44,10 @@ hydrapy/ops_stroke.py  harmonograph wave arc dab charcoal smear · halftone boil
 hydrapy/nca.py         neural cellular automata: NCA texture, NumPy/GLSL steppers
 hydrapy/nca_train.py   train an NCA from one image (PyTorch)
 hydrapy/physarum.py    Physarum agents (NumPy, GL, WebGL2)
+hydrapy/passes.py      textures drawn by several shader passes from one plan (desktop GL and WebGL2)
+hydrapy/radiance.py    Radiance: 2D global illumination by reciprocal holographic radiance cascades
+hydrapy/venation.py    Venation: vein trees from first-passage percolation
+hydrapy/ops_organic.py grow pulse tissue agate cells iridesce
 hydrapy/ops_marble.py  inkdrop tine swirl ripple disc (mathematical marbling)
 hydrapy/vector.py      paths, Harmonograph/Rose/Contours, XY beam out, plotter SVG, streamlines
 hydrapy/analysis.py    Beats (beat tracking, onsets), Flow (optical flow)

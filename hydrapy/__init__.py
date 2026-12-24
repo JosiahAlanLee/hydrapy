@@ -22,6 +22,8 @@ Glitch:   Fx (fxhash's $fx.rand, entropy locking)  EntropyLock  tear  shred
 Mint:     Mint (draws/params/features per mint in the page)  switch  to_fxhash
 Video:    psort ruttetra contours sinefold bits shear  ·  yiq linejitter headswitch dropouts ringing
           filmstock gate grain(size) set_frame_rate  (hydrapy.recipes: vhs super8)
+Organic:  grow pulse tissue agate cells iridesce
+Light:    Radiance (lamps, shadows, scattering)  Venation (leaf veins, mycelium)
 Strokes:  harmonograph wave arc dab charcoal smear  ·  halftone boil polarRepeat  (hydrapy.recipes: studie cutout)
 """
 from __future__ import annotations
@@ -35,6 +37,7 @@ from . import ops_stroke as _ops_stroke  # noqa: F401  (harmonograph/wave/arc/da
 from . import ops_marble as _ops_marble  # noqa: F401  (inkdrop/tine/swirl/ripple/disc)
 from . import ops_fields as _ops_fields  # noqa: F401  (orbitVoronoi, signed distance fields)
 from . import ops_material as _ops_material  # noqa: F401  (normals, lighting, reflections)
+from . import ops_organic as _ops_organic  # noqa: F401  (grow/tissue/agate/cells/iridesce)
 from . import ops_phase as _ops_phase  # noqa: F401  (independent pixel oscillators)
 from . import ops_automata as _ops_automata  # noqa: F401  (ca: Life-like rules per pixel, asynchronous)
 from . import ops_inversion as _ops_inversion  # noqa: F401  (circle inversion)
@@ -58,6 +61,8 @@ from .sdf3d import SDF3, raymarch
 from .synth import Quilt, quilt
 from .nca import NCA, NCAModel
 from .physarum import Physarum
+from .radiance import Radiance
+from .venation import Venation
 from .analysis import Beats, Flow
 from .vector import XY, Contours, Harmonograph, Lissajous, Paths, Rose, chain_contours, streamlines, to_plotter_svg
 from .drawing import Lines, Text, meadow, plant, to_svg
@@ -208,7 +213,7 @@ def describe(name: str) -> str:
 __all__ = (
     list(_sources) + [
         "o0", "o1", "o2", "o3", "render", "hush", "set_bpm", "set_resolution", "set_frame_rate", "set_composite_alpha", "set_fast_noise", "speed", "patch",
-        "Chain", "Patch", "Output", "Image", "Video", "Camera", "Bank", "Quilt", "quilt", "NCA", "NCAModel", "Physarum", "Beats", "Flow", "XY", "Contours", "Harmonograph", "Lissajous", "Paths", "Rose", "chain_contours", "streamlines", "to_plotter_svg", "Text", "Lines", "plant", "meadow", "to_svg",
+        "Chain", "Patch", "Output", "Image", "Video", "Camera", "Bank", "Quilt", "quilt", "NCA", "NCAModel", "Physarum", "Radiance", "Venation", "Beats", "Flow", "XY", "Contours", "Harmonograph", "Lissajous", "Paths", "Rose", "chain_contours", "streamlines", "to_plotter_svg", "Text", "Lines", "plant", "meadow", "to_svg",
         "FrameSource", "Cellular", "CARule", "CA_MODES", "CA_RULES", "MultiCA1D", "WOLFRAM3", "WOLFRAM5", "subdivide", "fuzzy_paths", "flora_lines",
         "catmull_rom", "lathe_wire", "project_wire", "sweep_wire", "Track", "Timeline",
         "SDF3", "raymarch",
