@@ -9,13 +9,14 @@ It also includes **Gorgon**, a CV and audio/video tracker in development, which 
 
 [![Animated tour of hydrapy effects and example patches](docs/tour.gif)](docs/tour.mp4)
 
-[Watch the feature tour](docs/tour.mp4) · [Demoscene preview](docs/demoscene_preview.mp4) · [Light and organic matter](docs/lighting_preview.mp4)
+[Watch the feature tour](docs/tour.mp4) · [Demoscene preview](docs/demoscene_preview.mp4) · [Light and organic matter](docs/lighting_preview.mp4) · [Living colonies](docs/living_preview.mp4)
 
 | [![Soft bodies between three lamps](docs/assets/lighting_radiance.jpg)](patches/44_radiance.py) | [![A leaf with pulses in its veins](docs/assets/lighting_leaf.jpg)](patches/45_leaf.py) |
 | --- | --- |
 | [![Mycelium lit by its own signals](docs/assets/lighting_mycelium.jpg)](patches/48_mycelium.py) | [![Beetle scales coloured by diffraction](docs/assets/lighting_elytra.jpg)](patches/47_elytra.py) |
+| [![Frogspawn, some hatched, some mouldy](docs/assets/living_frogspawn.jpg)](patches/49_frogspawn.py) | [![Tissue beside the tree of its questions](docs/assets/living_garden_of_forking.jpg)](patches/52_garden_of_forking.py) |
 
-<p align="center"><i>Computed light: shadows, glow and colour bleed from <a href="docs/lighting.md">radiance cascades</a>, on veins, tissue and structural colour.</i></p>
+<p align="center"><i>Computed light: shadows, glow and colour bleed from <a href="docs/lighting.md">radiance cascades</a>, on veins, tissue and structural colour, and <a href="docs/colony.md">colonies of cells</a> that decide for themselves.</i></p>
 
 ## Quick start
 
@@ -110,6 +111,7 @@ integration tests. A change to any of those starts there.
 | Animated cellular and distance fields | [Cellular](patches/28_cellular.py) · [Morphing fields](patches/30_distance_morph.py) · [thi.ng adaptations](docs/TOXI_ANIMATION_SOURCES.md) |
 | Real light, shadow and translucency | [Lamps among soft bodies](patches/44_radiance.py) · [Agate](patches/46_agate.py) · [Guide](docs/lighting.md) |
 | Leaves, mycelium, beetle shell | [Growing leaf](patches/45_leaf.py) · [Mycelium](patches/48_mycelium.py) · [Structural colour](patches/47_elytra.py) · [Guide](docs/lighting.md#venation-things-that-branch) |
+| Cells that decide, and the logic behind them | [Frogspawn](patches/49_frogspawn.py) · [Leaf skin](patches/50_epidermis.py) · [Reef](patches/51_reef.py) · [A garden of forking questions](patches/52_garden_of_forking.py) · [Guide](docs/colony.md) |
 | Lit surfaces and procedural 3D | [Materials](patches/demoscene_materials.py) · [Fractal folds](patches/demoscene_fractal.py) · [Demoscene guide](docs/DEMOSCENE.md) |
 | Linework and plotter geometry | [Text and SVGs](patches/14_text_and_lines.py) · [Spline wireframes and SVG export](docs/DEMOSCENE.md#splines-and-wireframes) · [Plotter SVGs](patches/34_plotter.py) |
 | Textures that grow, heal and spread | [Neural cellular automata](patches/32_nca.py) · [Physarum](patches/36_physarum.py) · [Marbling](patches/35_marbling.py) · [Guide](docs/ecosystem.md) |

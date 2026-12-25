@@ -47,6 +47,9 @@ hydrapy/physarum.py    Physarum agents (NumPy, GL, WebGL2)
 hydrapy/passes.py      textures drawn by several shader passes from one plan (desktop GL and WebGL2)
 hydrapy/radiance.py    Radiance: 2D global illumination by reciprocal holographic radiance cascades
 hydrapy/venation.py    Venation: vein trees from first-passage percolation
+hydrapy/colony.py      Colony: rule trees, the cell simulation, its events and signals
+hydrapy/colony_look.py cell anatomy: plant, frogspawn, coral (GLSL and NumPy)
+hydrapy/decisions.py   Decisions: a colony's rules drawn as a growing plant
 hydrapy/ops_organic.py grow pulse tissue agate cells iridesce
 hydrapy/ops_marble.py  inkdrop tine swirl ripple disc (mathematical marbling)
 hydrapy/vector.py      paths, Harmonograph/Rose/Contours, XY beam out, plotter SVG, streamlines

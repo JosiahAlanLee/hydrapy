@@ -24,6 +24,7 @@ Video:    psort ruttetra contours sinefold bits shear  ·  yiq linejitter headsw
           filmstock gate grain(size) set_frame_rate  (hydrapy.recipes: vhs super8)
 Organic:  grow pulse tissue agate cells iridesce
 Light:    Radiance (lamps, shadows, scattering)  Venation (leaf veins, mycelium)
+Life:     Colony (plant tissue, frogspawn, coral)  ask (its rules)  Decisions (the rules as a plant)
 Strokes:  harmonograph wave arc dab charcoal smear  ·  halftone boil polarRepeat  (hydrapy.recipes: studie cutout)
 """
 from __future__ import annotations
@@ -63,6 +64,8 @@ from .nca import NCA, NCAModel
 from .physarum import Physarum
 from .radiance import Radiance
 from .venation import Venation
+from .colony import Colony, ask
+from .decisions import Decisions
 from .analysis import Beats, Flow
 from .vector import XY, Contours, Harmonograph, Lissajous, Paths, Rose, chain_contours, streamlines, to_plotter_svg
 from .drawing import Lines, Text, meadow, plant, to_svg
@@ -213,7 +216,7 @@ def describe(name: str) -> str:
 __all__ = (
     list(_sources) + [
         "o0", "o1", "o2", "o3", "render", "hush", "set_bpm", "set_resolution", "set_frame_rate", "set_composite_alpha", "set_fast_noise", "speed", "patch",
-        "Chain", "Patch", "Output", "Image", "Video", "Camera", "Bank", "Quilt", "quilt", "NCA", "NCAModel", "Physarum", "Radiance", "Venation", "Beats", "Flow", "XY", "Contours", "Harmonograph", "Lissajous", "Paths", "Rose", "chain_contours", "streamlines", "to_plotter_svg", "Text", "Lines", "plant", "meadow", "to_svg",
+        "Chain", "Patch", "Output", "Image", "Video", "Camera", "Bank", "Quilt", "quilt", "NCA", "NCAModel", "Physarum", "Radiance", "Venation", "Colony", "ask", "Decisions", "Beats", "Flow", "XY", "Contours", "Harmonograph", "Lissajous", "Paths", "Rose", "chain_contours", "streamlines", "to_plotter_svg", "Text", "Lines", "plant", "meadow", "to_svg",
         "FrameSource", "Cellular", "CARule", "CA_MODES", "CA_RULES", "MultiCA1D", "WOLFRAM3", "WOLFRAM5", "subdivide", "fuzzy_paths", "flora_lines",
         "catmull_rom", "lathe_wire", "project_wire", "sweep_wire", "Track", "Timeline",
         "SDF3", "raymarch",
