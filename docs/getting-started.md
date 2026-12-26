@@ -74,7 +74,8 @@ hydrapy import sketch.js -o patch.py           # Hydra JS -> Python
 hydrapy ops                                    # list every op
 ```
 
-`hydrapy render sketch.js` works too — Hydra sketches are imported on the fly.
+`hydrapy render sketch.js` works too, as do `live`, `studio` and `html`: a Hydra sketch is run on the fly, and
+looks as it does in Hydra ([how](#running-hydra-sketches)).
 
 ## Python API
 
@@ -106,10 +107,26 @@ print(patch_to_hydra(strict=False))                   # paste into hydra.ojack.x
 
 Semantics that are reproduced on purpose: coordinates run 0–1 with y up; coordinate ops apply to the
 *coordinate* so later ones act first (`osc().rotate(a).scale(b)` → `osc(rotate(scale(st, b), a))`);
-`src(oN)` inside `oN`'s own chain reads the previous frame, inside a later output it reads the current
-one; `shape` and `kaleid` keep Hydra's `3.1416`; `color()` with negative values inverts; the
+`src(oN)` inside `oN`'s own chain reads the previous frame (inside a later output it reads the current
+one, where Hydra is a frame late); `shape` and `kaleid` keep Hydra's `3.1416`; `color()` with negative values inverts; the
 `luminance` weights are Hydra's (0.2125, 0.7154, 0.0721).
 
-What Hydra has that this doesn't (yet): `initScreen`, `setFunction` (write ops in Python instead,
-see [Writing an op](development.md#writing-an-op)), the multi-output `render()` grid, `.setResolution` mid-run, and the `p5`/`hydra-synth`
-extensions. Hydra's `sum()` returned a float where a vec4 was expected; here it returns grey.
+What Hydra has that this doesn't (yet): `initScreen`, the multi-output `render()` grid, `.setResolution` mid-run, and the
+`p5`/`hydra-synth` extensions. In Python, [write an op](development.md#writing-an-op) where a sketch uses `setFunction`. Hydra's `sum()` returned a float where a vec4 was expected; here it returns grey.
+
+## Running Hydra sketches
+
+A `.js` sketch is run, not pattern-matched, so it can use the JavaScript sketches are written in: variables,
+helper functions (`pattern = () => osc(200, 0).kaleid(200)`), loops, `Math`, arrays and their methods, template
+strings, `setFunction({...})`, `update = (dt) => {...}`, `fps`, `speed` and `bpm`. Classes, `try` and `switch` aren't
+supported, and `loadScript` loads nothing. A line that can't be run is skipped with a note on stderr
+(`patch.import_notes`), and the rest plays; `from_hydra(source, lenient=False)` raises instead.
+
+An imported sketch has the *Hydra screen* on, because Hydra's outputs differ from hydrapy's: y runs **down** the
+screen, outputs hold 8 bits from 0 to 1 and are sampled without smoothing, and an output reads another one a frame
+late. `set_hydra_screen()` gives a Python patch the same screen, which is also the one to compose on if you mean to paste
+the result into hydra.ojack.xyz; without it the pasted sketch is upside down there. `hydrapy import` writes that line for you.
+
+An op made with `setFunction` exists only as GLSL: render it with `--gpu`, the live window or the HTML page.
+An arrow function that keeps state between frames (`() => count++`) works in the live window and in renders;
+exports sample it for 30 seconds.

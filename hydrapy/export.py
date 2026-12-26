@@ -11,7 +11,7 @@ from typing import Optional
 
 import numpy as np
 
-from .core import Camera, Chain, DelayRef, FrameSource, Image, Output, Patch, Texture, Video, default_patch
+from .core import REGISTRY, Camera, Chain, DelayRef, FrameSource, Image, Output, Patch, Texture, Video, default_patch
 from .glsl import TmpRef, compile_patch
 from .noise import NOISE_TEXTURE_JS
 from .signals import JS_HELPERS, Audio, Fn, Seq, Signal, as_signal
@@ -239,7 +239,7 @@ def _hydra_arg(a, strict: bool) -> str:
     if isinstance(a, bool):
         return "1" if a else "0"
     if isinstance(a, (int, float)):
-        return f"{a:g}"
+        return f"{a:.10g}"
     if isinstance(a, Chain):
         return chain_to_hydra(a, strict=strict)
     if isinstance(a, Output):
@@ -312,6 +312,10 @@ def patch_to_hydra(patch: Optional[Patch] = None, strict: bool = True) -> str:
         lines.append(f"bpm = {patch.bpm:g}")
     if patch.speed != 1:
         lines.append(f"speed = {patch.speed:g}")
+    for op in _sketch_ops(patch):
+        if not op.cpu_only and op.kind != "texture":
+            inputs = [{"type": i.type, "name": i.name, "default": i.default} for i in op.inputs if i.type != "chain"]
+            lines.append("setFunction(" + json.dumps({"name": op.name, "type": op.kind, "inputs": inputs, "glsl": op.glsl}) + ")")
     for o in patch.active_outputs():
         lines.append(f"{chain_to_hydra(o.chain, strict=strict)}.out({o.name})")
     lines.append(f"render({patch.display.name})")
@@ -340,7 +344,6 @@ _PY_NOTES: list = []
 
 def _py_arg(a) -> str:
     from .signals import Fft, Seq, Fn
-    from .hydra_import import js_expr_to_python
     from .cellular import Cellular
     if isinstance(a, Cellular):
         names = ("rules", "width", "height", "rate", "seed", "stripes", "density", "perturb", "wrap", "chars", "cell")
@@ -350,7 +353,7 @@ def _py_arg(a) -> str:
     if isinstance(a, bool):
         return repr(a)
     if isinstance(a, (int, float)):
-        return f"{a:g}"
+        return f"{a:.10g}"
     if isinstance(a, Chain):
         return chain_to_python(a)
     if isinstance(a, Output):
@@ -377,9 +380,8 @@ def _py_arg(a) -> str:
     native = _py_native_signal(a)
     if native is not None:
         return native
-    if isinstance(a, Fn) and getattr(a, "js_source", None):
-        py = js_expr_to_python(a.js_source).replace("_fft(", "a.band_at(_ctx.time, ")
-        return f"Fn(lambda _ctx: {py})"
+    if isinstance(a, Fn) and getattr(a, "python_source", None):      # an arrow function from a Hydra sketch
+        return f"Fn(lambda _ctx: {a.python_source})"
     if isinstance(a, Signal):
         _PY_NOTES.append(type(a).__name__)      # a live or opaque signal (LiveValue, Fx, Audio...): frozen
         return "Const(0)"
@@ -451,6 +453,22 @@ def _externals(chain, found):
                 _externals(a, found)
 
 
+def _sketch_ops(patch) -> list:
+    """Ops in the patch that aren't in hydrapy's registry: what a Hydra sketch defined with setFunction()."""
+    found = {}
+
+    def walk(chain):
+        for tr in chain.transforms:
+            if REGISTRY.get(tr.op.name) is not tr.op:
+                found[tr.op.name] = tr.op
+            for a in tr.args:
+                if isinstance(a, Chain):
+                    walk(a)
+    for o in patch.active_outputs():
+        walk(o.chain)
+    return list(found.values())
+
+
 def patch_to_python(patch: Optional[Patch] = None) -> str:
     patch = patch or default_patch()
     body = []
@@ -461,7 +479,10 @@ def patch_to_python(patch: Optional[Patch] = None) -> str:
         scale = getattr(patch, "scales", {}).get(o.index)
         body.append(f"{chain_to_python(o.chain)}.out({o.name}" + (f", scale={scale:g})" if scale else ")"))
     src = "\n".join(body)
-    head = ["import math", "from hydrapy import *", ""]
+    head = ["import math", *(["import random"] if "random.random()" in src else []), "from hydrapy import *", ""]
+    for op in _sketch_ops(patch):
+        inputs = ", ".join(f"Input({i.name!r}, {i.type!r}, {i.default!r})" for i in op.inputs)
+        head.append(f"add_op(Op({op.name!r}, {op.kind!r}, [{inputs}],\n          glsl={op.glsl!r}))")
     if _PY_NOTES:
         head.append(f"# signals that only exist live were frozen to Const(0): {', '.join(sorted(set(_PY_NOTES)))}")
     for name, e in ext.items():
@@ -476,6 +497,8 @@ def patch_to_python(patch: Optional[Patch] = None) -> str:
         head.append(f"speed({patch.speed:g})")
     if patch.frame_rate:
         head.append(f"set_frame_rate({patch.frame_rate:g})")
+    if getattr(patch, "hydra_screen", False):
+        head.append("set_hydra_screen()  # y down, 8-bit outputs: the picture Hydra makes")
     if patch.composite_alpha:
         head.append("set_composite_alpha(True)")
     if getattr(patch, "fast_noise", False):
@@ -527,7 +550,7 @@ def _collect_media(programs):
 
     def visit_sig(s):
         from .signals import Expr, Fft, Fn1
-        if isinstance(s, Fft):
+        if isinstance(s, Fft) or getattr(s, "audio", None) is not None:   # or a sketch's function of a.fft
             if s.audio not in audios:
                 audios.append(s.audio)
         elif isinstance(s, Expr):
@@ -591,7 +614,7 @@ def build_spec(patch: Optional[Patch] = None, pixel_ratio: float = 1.0, size: Op
         a = audios[0]
         audio = {"src": a.embed_b64() if a.path else None, "mic": a.path is None, "bins": a.bins,
                  "smooth": a.smooth, "scale": a.scale, "cutoff": a.cutoff}
-    outs = []
+    outs, hydra = [], getattr(patch, "hydra_screen", False)
     for prog in programs:
         outs.append({
             "name": prog.output.name,
@@ -599,10 +622,13 @@ def build_spec(patch: Optional[Patch] = None, pixel_ratio: float = 1.0, size: Op
                        for p in prog.passes],
             "floats": [{"name": u.name, "js": as_signal(u.source).js()} for u in prog.float_uniforms],
             "samplers": [({"name": u.name, "ref": u.source.output.name, "delay": u.source.frames}
-                          if isinstance(u.source, DelayRef) else {"name": u.name, "ref": u.source.name})
+                          if isinstance(u.source, DelayRef) else
+                          {"name": u.name, "ref": u.source.name, "delay": 1}       # Hydra reads another output one frame late
+                          if hydra and isinstance(u.source, Output) and u.source.name != prog.output.name else
+                          {"name": u.name, "ref": u.source.name})
                          for u in prog.sampler_uniforms],
         })
-    history = {}
+    history = {prog.output.name: 1 for prog in programs} if hydra else {}
     for prog in programs:
         for k, v in prog.history.items():
             history[k] = max(history.get(k, 0), v)
@@ -629,6 +655,7 @@ def build_spec(patch: Optional[Patch] = None, pixel_ratio: float = 1.0, size: Op
         "speed": patch.speed,
         "frameRate": patch.frame_rate,
         "compositeAlpha": patch.composite_alpha,
+        "hydraScreen": bool(hydra),
         "fastNoise": bool(getattr(patch, "fast_noise", False)),
         "soundtrack": next((pr.spec() for pr in patch.probes if hasattr(pr, "chunks")), None),
         "outputs": outs,
@@ -843,8 +870,9 @@ RUNTIME_JS = AUDIO_HELPERS_JS + NOISE_TEXTURE_JS + r"""
     gl.bindTexture(gl.TEXTURE_2D, t);
     if (isGL2 && floatOK && SPEC.floatBuffers !== false) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    var near = SPEC.hydraScreen ? gl.NEAREST : gl.LINEAR;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, near);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, near);
     var wrap = isGL2 ? gl.REPEAT : gl.CLAMP_TO_EDGE;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
@@ -870,7 +898,7 @@ RUNTIME_JS = AUDIO_HELPERS_JS + NOISE_TEXTURE_JS + r"""
   }
   function uploadMedia(t, el){
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, !SPEC.hydraScreen);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   }
@@ -990,7 +1018,7 @@ RUNTIME_JS = AUDIO_HELPERS_JS + NOISE_TEXTURE_JS + r"""
       samplers: o.samplers
     };
   });
-  var copyProg = program('precision mediump float; uniform sampler2D tex; uniform vec2 resolution;\nvoid main(){ vec4 c = texture2D(tex, gl_FragCoord.xy / resolution); gl_FragColor = vec4(c.rgb * ' + (SPEC.compositeAlpha ? 'clamp(c.a, 0.0, 1.0)' : '1.0') + ', 1.0); }');
+  var copyProg = program('precision mediump float; uniform sampler2D tex; uniform vec2 resolution;\nvoid main(){ vec2 st = gl_FragCoord.xy / resolution;' + (SPEC.hydraScreen ? ' st.y = 1.0 - st.y;' : '') + ' vec4 c = texture2D(tex, st); gl_FragColor = vec4(c.rgb * ' + (SPEC.compositeAlpha ? 'clamp(c.a, 0.0, 1.0)' : '1.0') + ', 1.0); }');
   var copyLocs = {tex: gl.getUniformLocation(copyProg, 'tex'), resolution: gl.getUniformLocation(copyProg, 'resolution')};
 
   var W = 0, H = 0, outs = {}, tmps = {}, lastRenderTime = null;

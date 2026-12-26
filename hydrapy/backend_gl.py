@@ -42,6 +42,8 @@ def _predictable(sig, score=False, depth=0) -> bool:
     from .signals import Fft, Signal
     if not isinstance(sig, Signal):
         return True
+    if getattr(sig, "stateful", False):          # a sketch's function that counts, listens or draws at random
+        return False
     mod = type(sig).__module__
     if (depth > 40 or isinstance(sig, Fft) or (isinstance(sig, Param) and not score) or not mod.startswith("hydrapy.")
             or mod == "hydrapy.live" or (mod == "hydrapy.scenes" and not score)):   # scenes follow the tracker
@@ -86,6 +88,7 @@ class GLRenderer:
         self._reduce_targets = {}
         self._reduce_program = self._reduce_vao = None
         self.mouse = (0.5, 0.5)
+        self.hydra_screen = bool(getattr(self.patch, "hydra_screen", False))
         self.fast_noise = self.patch.fast_noise if fast_noise is None else bool(fast_noise)
         self._noise_tex = None
         if self.fast_noise:
@@ -114,8 +117,8 @@ class GLRenderer:
         self._ready = True
         self._copy = self.ctx.program(
             vertex_shader=VERTEX_DESKTOP,
-            fragment_shader="#version 330 core\nuniform sampler2D tex; uniform vec2 resolution; uniform float compositeAlpha; out vec4 f;\n"
-                            "void main(){ vec4 c = texture(tex, gl_FragCoord.xy / resolution); f = vec4(c.rgb * mix(1.0, clamp(c.a, 0.0, 1.0), compositeAlpha), 1.0); }")
+            fragment_shader="#version 330 core\nuniform sampler2D tex; uniform vec2 resolution; uniform float compositeAlpha; uniform float down; out vec4 f;\n"
+                            "void main(){ vec2 st = gl_FragCoord.xy / resolution; vec4 c = texture(tex, vec2(st.x, mix(st.y, 1.0 - st.y, down))); f = vec4(c.rgb * mix(1.0, clamp(c.a, 0.0, 1.0), compositeAlpha), 1.0); }")
         self._copy_vao = self.ctx.vertex_array(self._copy, [(self.vbo, "2f", "position")])
         self._alloc()
         self.media: dict[str, object] = {}
@@ -365,7 +368,7 @@ class GLRenderer:
 
     def _fbo(self, size=None, dtype="f2"):
         tex = self.ctx.texture(size or self.size, 4, dtype=dtype)
-        tex.filter = (self.gl.LINEAR, self.gl.LINEAR)
+        tex.filter = (self.gl.NEAREST, self.gl.NEAREST) if self.hydra_screen else (self.gl.LINEAR, self.gl.LINEAR)
         tex.repeat_x = tex.repeat_y = True
         fbo = self.ctx.framebuffer(color_attachments=[tex])
         fbo.use()
@@ -435,7 +438,7 @@ class GLRenderer:
             for fb in self.tmps.values():
                 fb["fbo"].release(); fb["tex"].release()
             self._present["fbo"].release(); self._present["tex"].release()
-        depth = {}
+        depth = {f"o{i}": 1 for i in range(4)} if self.hydra_screen else {}
         for prog in self.programs:
             for k, v in prog.history.items():
                 depth[k] = max(depth.get(k, 0), v)
@@ -480,6 +483,8 @@ class GLRenderer:
             self.media[ref.name] = m
             if isinstance(ref, Image) or (hasattr(ref, "array") and not hasattr(ref, "array_at")):   # Image, Text, Lines
                 a = (np.clip(ref.array(), 0, 1) * 255).astype(np.uint8)
+                if self.hydra_screen:
+                    a = a[::-1]                    # as its y runs down the screen, so do its sources
                 m["tex"] = self.ctx.texture((a.shape[1], a.shape[0]), 4, data=np.ascontiguousarray(a).tobytes())
             elif isinstance(ref, Camera):
                 try:
@@ -505,13 +510,15 @@ class GLRenderer:
             return self._bank_texture(ref, m, ref.index_at(self.ctx_time))
         if isinstance(ref, Video):
             f = (np.clip(ref.frame_at(self.ctx_time), 0, 1) * 255).astype(np.uint8)
+            if self.hydra_screen:
+                f = f[::-1]
             if m["tex"] is None or m["tex"].size != (f.shape[1], f.shape[0]):
                 m["tex"] = self.ctx.texture((f.shape[1], f.shape[0]), 4)
             m["tex"].write(np.ascontiguousarray(f).tobytes())
         elif isinstance(ref, Camera) and m["cap"] is not None:
             ok, frame = m["cap"].read()
             if ok:
-                frame = np.ascontiguousarray(frame[::-1, :, ::-1])
+                frame = np.ascontiguousarray(frame[::1 if self.hydra_screen else -1, :, ::-1])
                 rgba = np.concatenate([frame, np.full(frame.shape[:2] + (1,), 255, np.uint8)], axis=-1)
                 if m["tex"] is None or m["tex"].size != (rgba.shape[1], rgba.shape[0]):
                     m["tex"] = self.ctx.texture((rgba.shape[1], rgba.shape[0]), 4)
@@ -561,8 +568,8 @@ class GLRenderer:
         if isinstance(ref, DelayRef):
             ring = self.outs[ref.output.name]["ring"]
             return ring[min(ref.frames, len(ring) - 2)]["tex"]
-        if isinstance(ref, Output):
-            return self.outs[ref.name]["ring"][0]["tex"]
+        if isinstance(ref, Output):                 # Hydra reads another output one frame late
+            return self.outs[ref.name]["ring"][int(self.hydra_screen and ref.name != current.name)]["tex"]
         if isinstance(ref, TmpRef):
             return self.tmps[(current.name, ref.name)]["tex"]
         from .nca import NCA
@@ -903,6 +910,7 @@ void main() {
         self._set(self._copy, "tex", 0)
         self._set(self._copy, "resolution", tuple(map(float, size)))
         self._set(self._copy, "compositeAlpha", float(self.patch.composite_alpha))
+        self._set(self._copy, "down", float(self.hydra_screen))
         self._copy_vao.render(self.gl.TRIANGLES)
         data = small["fbo"].read(components=3, dtype="f1")
         return np.frombuffer(data, dtype=np.uint8).reshape(size[1], size[0], 3)[::-1].copy()
@@ -911,7 +919,7 @@ void main() {
         """Uncomposited straight RGBA, for analysis and transparent-layer tests."""
         fbo = self.outs[self.patch.display.name]["ring"][0]["fbo"]
         w, h = self._osize(self.patch.display.name)    # a scaled display is read at its own size
-        return np.frombuffer(fbo.read(components=4, dtype="f4"), np.float32).reshape(h, w, 4)[::-1].copy()
+        return np.frombuffer(fbo.read(components=4, dtype="f4"), np.float32).reshape(h, w, 4)[::1 if self.hydra_screen else -1].copy()
 
     def blit_to_screen(self, screen_size):
         self.ctx.screen.use()
@@ -920,6 +928,7 @@ void main() {
         self._set(self._copy, "tex", 0)
         self._set(self._copy, "resolution", (float(screen_size[0]), float(screen_size[1])))
         self._set(self._copy, "compositeAlpha", float(self.patch.composite_alpha))
+        self._set(self._copy, "down", float(self.hydra_screen))
         self._copy_vao.render(self.gl.TRIANGLES)
 
     def _present_frame(self):
@@ -929,6 +938,7 @@ void main() {
         self._set(self._copy, "tex", 0)
         self._set(self._copy, "resolution", tuple(map(float, self.size)))
         self._set(self._copy, "compositeAlpha", float(self.patch.composite_alpha))
+        self._set(self._copy, "down", float(self.hydra_screen))
         self._copy_vao.render(self.gl.TRIANGLES)
 
     def frames(self, n: int, start: float = 0.0, pipelined: bool = True):

@@ -39,6 +39,7 @@ def load_patch(path: str, strict: bool = True, source=None):
             with open(path, encoding="utf-8") as f:
                 source = f.read()
         from_hydra(source, patch)
+        _import_notes(patch)
     else:
         previous_path = list(sys.path)
         previous_isolation = core._isolate_patch_outputs
@@ -62,6 +63,8 @@ def load_patch(path: str, strict: bool = True, source=None):
                     patch = core._default_patch = v
                     break
     if not patch.active_outputs():
+        if getattr(patch, "import_notes", None) and not strict:
+            raise ValueError("nothing in the sketch could be run:\n" + "\n".join(patch.import_notes))
         if not strict:
             raise ValueError("the patch assigns nothing to an output: call .out() on a chain")
         sys.exit("the patch assigns nothing to an output: call .out() on a chain")
@@ -70,6 +73,12 @@ def load_patch(path: str, strict: bool = True, source=None):
     patch.declared_display = patch.display.index      # what render() in the file chose, for reloads
     apply_controls(patch, json.loads(os.environ.get("HYDRAPY_PARAMS", "{}")))
     return patch
+
+
+def _import_notes(patch):
+    """What an imported Hydra sketch lost on the way in, on stderr."""
+    for note in getattr(patch, "import_notes", []):
+        print("hydra import:", note, file=sys.stderr)
 
 
 def _mint_env(a):
@@ -358,6 +367,7 @@ def main(argv=None):
         from . import reset_patch
         with open(a.sketch, encoding="utf-8") as f:
             patch = from_hydra(f.read(), reset_patch())
+        _import_notes(patch)
         code = patch_to_python(patch)
         if a.out:
             with open(a.out, "w", encoding="utf-8") as f:
