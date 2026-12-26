@@ -59,6 +59,11 @@ def fract(x):
     return x - np.floor(x)
 
 
+def divisor(v):
+    """``v`` to divide by. A signal passes through 0: x / 0 is inf or nan on the GPU, where Python stops."""
+    return v if np.ndim(v) or v else np.float32(0.0)
+
+
 def step(edge, x):
     return (np.asarray(x) >= edge).astype(np.float32)
 
@@ -149,6 +154,7 @@ register(Op("voronoi", "src", [F("scale", 5), F("speed", 0.3), F("blending", 0.3
 
 def _np_osc(st, frequency, sync, offset, env):
     x, t = st[..., 0], env.time
+    frequency = divisor(frequency)
     r = np.sin((x - offset / frequency + t * sync) * frequency) * 0.5 + 0.5
     g = np.sin((x + t * sync) * frequency) * 0.5 + 0.5
     b = np.sin((x + offset / frequency + t * sync) * frequency) * 0.5 + 0.5
@@ -167,7 +173,7 @@ register(Op("osc", "src", [F("frequency", 60), F("sync", 0.1), F("offset", 0)], 
 def _np_shape(st, sides, radius, smoothing, env):
     p = st * 2.0 - 1.0
     a = np.arctan2(p[..., 0], p[..., 1]) + PI
-    r = (2.0 * PI) / sides
+    r = (2.0 * PI) / divisor(sides)
     d = np.cos(np.floor(0.5 + a / r) * r - a) * np.sqrt((p * p).sum(-1))
     v = 1.0 - smoothstep(radius, radius + smoothing + 0.0000001, d)
     return grey(v, st)
@@ -373,7 +379,7 @@ def _np_kaleid(st, nSides, env):
     p = st - 0.5
     r = np.sqrt((p * p).sum(-1))
     a = np.arctan2(p[..., 1], p[..., 0])
-    pi = 2.0 * PI
+    pi, nSides = 2.0 * PI, divisor(nSides)
     a = np.mod(a, pi / nSides)
     a = np.abs(a - pi / nSides / 2.0)
     return np.stack([r * np.cos(a), r * np.sin(a)], axis=-1)
@@ -524,7 +530,7 @@ def _np_posterize(c, bins, gamma, env):
     b = np.asarray(bins, dtype=np.float32)[..., None] if np.ndim(bins) else bins
     c2 = np.power(np.maximum(c, 0.0), g)
     c2 = np.floor(c2 * b) / b
-    c2 = np.power(c2, 1.0 / g)
+    c2 = np.power(c2, 1.0 / divisor(g))
     return np.concatenate([c2[..., :3], c[..., 3:]], axis=-1)
 
 
@@ -1009,7 +1015,7 @@ def _np_modulateKaleid(st, c0, nSides, env):
     p = st - 0.5
     r = np.sqrt((p * p).sum(-1))
     a = np.arctan2(p[..., 1], p[..., 0])
-    pi = 2.0 * PI
+    pi, nSides = 2.0 * PI, divisor(nSides)
     a = np.mod(a, pi / nSides)
     a = np.abs(a - pi / nSides / 2.0)
     rr = c0[..., 0] + r

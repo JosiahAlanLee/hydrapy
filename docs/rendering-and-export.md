@@ -131,6 +131,9 @@ GPU brightness probes reduce their regions before readback; audio strips are rea
   Hydra's ops, so `voronoi` after a `rotate` can differ in a cell or two.
 * **Feedback buffers**: RGBA16F on the GPU when `EXT_color_buffer_float` is available (WebGL2),
   else 8-bit — reaction–diffusion looks best with float buffers. Hydra itself uses 8-bit.
+* **Dividing by zero**: when a signal passes through 0 where an op divides by it (`scale`, `kaleid`, `osc`,
+  `shape`, `posterize`), that frame has no value. An output keeps its previous frame there, on both backends
+  and in the HTML page, so the picture doesn't blink and feedback isn't lost.
 * **Resolution**: the CPU default is 320×180 (`set_resolution`, `Patch(size=...)`, `--size`). Signals
   that use `ctx.width` adapt.
 * **Speed**: use `--gpu` for long or high-resolution renders. See the
