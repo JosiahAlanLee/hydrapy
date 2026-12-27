@@ -13,6 +13,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from .core import Camera, Chain, Ctx, DelayRef, Image, Output, Patch, RenderClock, Texture, Transform, Video, default_patch
+from .glsl import STORED_MAX
 from .signals import Signal
 
 
@@ -55,6 +56,10 @@ class Env:
         return self.texture(ref) if not ring else ring[-1]
 
     def push(self, index: int, frame: np.ndarray, depth: int):
+        if not np.isfinite(frame.sum()):         # see glsl.STORED: feedback would keep a nan for good
+            last = self.buffers.get(index)
+            last = last if last is not None and last.shape == frame.shape else np.float32(0.0)
+            frame = np.where(np.abs(frame) <= STORED_MAX, frame, last)
         self.buffers[index] = frame
         ring = self.rings.setdefault(index, [])
         ring.insert(0, frame)
@@ -314,7 +319,9 @@ class Renderer:
             for o in self.patch.active_outputs():
                 env = self._compiled[o][2]
                 env.current_output = o
-                self.env.push(o.index, self._compiled[o][1](env.base_st).astype(np.float32), self.depth.get(o.index, 0))
+                with np.errstate(all="ignore"):       # a parameter at 0 divides by it, as on the GPU
+                    frame = self._compiled[o][1](env.base_st).astype(np.float32)
+                self.env.push(o.index, frame, self.depth.get(o.index, 0))
         self.frame += 1
         for pr in self.patch.probes:
             if hasattr(pr, "advance"):
@@ -379,7 +386,8 @@ def render_chain(chain: Chain, t: float = 0.0, size=(320, 180), bpm: float = 30.
     env.ctx.time = t
     env.ctx.frame = int(t * 60)
     env.current_output = Output(0)
-    out = build(chain, env)(env.base_st)
+    with np.errstate(all="ignore"):
+        out = build(chain, env)(env.base_st)
     return np.asarray(out, dtype=np.float32)[::-1]
 
 

@@ -113,15 +113,35 @@ class Program:
     def finish(self):
         head = self.header()
         st = "highp vec2" if self.precision == "mixed" else "vec2"
+        reads = (any("prevBuffer" in op.glsl for op in self.functions) or      # every program declares prevBuffer
+                 any(u.name != "prevBuffer" and isinstance(u.source, (Output, DelayRef)) for u in self.uniforms))
+        stored = STORED if reads else STORED.replace("texture2D(prevBuffer, uv)", "vec4(0.0)")
         for p in self.passes:
             lets = "".join(f"  {line}\n" for line in p.lets)
-            p.source = (head + f"\nvoid main () {{\n  {st} st = gl_FragCoord.xy / resolution.xy;\n" + lets +
-                        f"  gl_FragColor = {p.expr};\n}}\n")
+            kept = p.target.startswith("o")          # an output is next frame's input; tmp passes are redrawn
+            p.source = (head + (highp(stored, colours=True) if kept and self.precision == "mixed" else stored if kept else "") +
+                        f"\nvoid main () {{\n  {st} st = gl_FragCoord.xy / resolution.xy;\n" + lets +
+                        f"  gl_FragColor = {f'_stored({p.expr}, st)' if kept else p.expr};\n}}\n")
         return self
 
     @property
     def source(self) -> str:
         return self.passes[-1].source
+
+
+# One nan pixel in a feedback buffer spreads and never leaves: a scale() or kaleid() whose LFO touches 0 for a
+# frame would black the patch out for good. Hydra's 8-bit buffers can't hold one; float buffers can. So where a
+# channel is nan, inf or past what a half float stores, an output keeps its last frame's value: no black hole and
+# no blink. An output that reads no output has nothing to spread, and is spared the lookup. (GLSL ES 1.00 has no isnan, but every comparison with nan is false.)
+STORED_MAX = 65504.0
+STORED = f"""
+vec4 _stored(vec4 c, vec2 uv) {{
+  bvec4 ok = lessThanEqual(abs(c), vec4({STORED_MAX}));
+  if (all(ok)) return c;
+  vec4 last = texture2D(prevBuffer, uv);
+  return vec4(ok.r ? c.r : last.r, ok.g ? c.g : last.g, ok.b ? c.b : last.b, ok.a ? c.a : last.a);
+}}
+"""
 
 
 # precision="mixed" (phones): colour math in mediump, everything that can grow or must be exact in
