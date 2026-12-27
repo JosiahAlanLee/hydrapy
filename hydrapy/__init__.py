@@ -154,6 +154,15 @@ def set_frame_rate(fps: float | None):
     default_patch().frame_rate = float(fps) if fps else None
 
 
+def set_hydra_screen(on: bool = True):
+    """Store and show the outputs as Hydra does, for a patch that must match hydra.ojack.xyz.
+
+    y runs down the screen instead of up, outputs hold 8 bits from 0 to 1 and are sampled without
+    smoothing (hydrapy's own keep half floats past that range, bilinear). Imported ``.js`` sketches
+    have it on; a Python patch keeps hydrapy's screen unless it asks."""
+    default_patch().hydra_screen = bool(on)
+
+
 def set_composite_alpha(on: bool = True):
     """Display (and probe) RGB x alpha over black instead of Hydra's plain RGB.
 
@@ -215,7 +224,7 @@ def describe(name: str) -> str:
 
 __all__ = (
     list(_sources) + [
-        "o0", "o1", "o2", "o3", "render", "hush", "set_bpm", "set_resolution", "set_frame_rate", "set_composite_alpha", "set_fast_noise", "speed", "patch",
+        "o0", "o1", "o2", "o3", "render", "hush", "set_bpm", "set_resolution", "set_frame_rate", "set_composite_alpha", "set_hydra_screen", "set_fast_noise", "speed", "patch",
         "Chain", "Patch", "Output", "Image", "Video", "Camera", "Bank", "Quilt", "quilt", "NCA", "NCAModel", "Physarum", "Radiance", "Venation", "Colony", "ask", "Decisions", "Beats", "Flow", "XY", "Contours", "Harmonograph", "Lissajous", "Paths", "Rose", "chain_contours", "streamlines", "to_plotter_svg", "Text", "Lines", "plant", "meadow", "to_svg",
         "FrameSource", "Cellular", "CARule", "CA_MODES", "CA_RULES", "MultiCA1D", "WOLFRAM3", "WOLFRAM5", "subdivide", "fuzzy_paths", "flora_lines",
         "catmull_rom", "lathe_wire", "project_wire", "sweep_wire", "Track", "Timeline",

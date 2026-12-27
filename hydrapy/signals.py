@@ -289,7 +289,7 @@ class Seq(Signal):
     def ease(self, ease: str = "linear") -> "Seq":
         if ease not in _EASINGS:
             raise ValueError(f"unknown easing {ease!r}; one of {', '.join(_EASINGS)}")
-        return Seq(self.values, self._speed, self._smooth, self._offset, ease)
+        return Seq(self.values, self._speed, self._smooth or 1.0, self._offset, ease)   # as Hydra: a curve needs a glide
 
     def fit(self, lo: float = 0.0, hi: float = 1.0) -> "Seq":
         mn, mx = min(self.values), max(self.values)
@@ -303,11 +303,11 @@ class Seq(Signal):
         if self._smooth != 0:
             ease = _EASINGS[self._ease]
             _index = index - self._smooth / 2
-            cur = self.values[int(math.floor(_index % n))]
-            nxt = self.values[int(math.floor((_index + 1) % n))]
+            cur = self.values[math.floor(_index) % n]   # whole numbers: -1e-17 % n is n itself, off the end
+            nxt = self.values[math.floor(_index + 1) % n]
             t = min((_index % 1) / self._smooth, 1.0)
             return ease(t) * (nxt - cur) + cur
-        return self.values[int(math.floor(index % n))]
+        return self.values[math.floor(index) % n]
 
     def js(self):
         arr = "[" + ",".join(_num(v) for v in self.values) + "]"
@@ -319,12 +319,12 @@ class Seq(Signal):
         s = "[" + ",".join(f"{v:g}" for v in self.values) + "]"
         if self._speed != 1:
             s += f".fast({self._speed:g})"
+        if self._ease != "linear":               # Hydra's ease() resets the smoothing to 1, so it goes first
+            s += f".ease({self._ease!r})"
         if self._smooth:
             s += f".smooth({self._smooth:g})"
         if self._offset:
             s += f".offset({self._offset:g})"
-        if self._ease != "linear":
-            s += f".ease({self._ease!r})"
         return s
 
 

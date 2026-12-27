@@ -78,6 +78,7 @@ class Program:
     uniforms: list[Uniform] = field(default_factory=list)
     functions: list[Op] = field(default_factory=list)
     precision: str = "highp"
+    eight_bit: bool = False   # Patch.hydra_screen
     history: dict = field(default_factory=dict)    # output name -> deepest delay() used
 
     @property
@@ -115,7 +116,7 @@ class Program:
         st = "highp vec2" if self.precision == "mixed" else "vec2"
         reads = (any("prevBuffer" in op.glsl for op in self.functions) or      # every program declares prevBuffer
                  any(u.name != "prevBuffer" and isinstance(u.source, (Output, DelayRef)) for u in self.uniforms))
-        stored = STORED if reads else STORED.replace("texture2D(prevBuffer, uv)", "vec4(0.0)")
+        stored = STORED_8BIT if self.eight_bit else STORED if reads else STORED.replace("texture2D(prevBuffer, uv)", "vec4(0.0)")
         for p in self.passes:
             lets = "".join(f"  {line}\n" for line in p.lets)
             kept = p.target.startswith("o")          # an output is next frame's input; tmp passes are redrawn
@@ -141,6 +142,16 @@ vec4 _stored(vec4 c, vec2 uv) {{
   vec4 last = texture2D(prevBuffer, uv);
   return vec4(ok.r ? c.r : last.r, ok.g ? c.g : last.g, ok.b ? c.b : last.b, ok.a ? c.a : last.a);
 }}
+"""
+
+
+# Patch.hydra_screen: an output holds what Hydra's 8-bit one would. Feedback is limited to 0..1 at every frame,
+# which many sketches rely on to stay in range.
+STORED_8BIT = """
+vec4 _stored(vec4 c, vec2 uv) {
+  bvec4 ok = lessThanEqual(abs(c), vec4(65504.0));
+  return floor(clamp(vec4(ok.r ? c.r : 0.0, ok.g ? c.g : 0.0, ok.b ? c.b : 0.0, ok.a ? c.a : 0.0), 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+}
 """
 
 
@@ -184,7 +195,7 @@ IDENTITY_AT["ripple"] = ("amplitude", 0.0)
 
 
 def identity_of(op: Op):
-    return op.identity or IDENTITY_AT.get(op.name)
+    return IDENTITY_AT.get(op.name) if op.identity is None else op.identity
 
 
 def gates(chain: Chain) -> list:
@@ -464,7 +475,7 @@ def compile_output(output: Output, patch: Optional[Patch] = None, precision: str
     chain = output.chain if chain is None else chain
     if chain is None:
         raise ValueError(f"{output.name} has no chain assigned")
-    prog = Program(output=output, precision=precision)
+    prog = Program(output=output, precision=precision, eight_bit=getattr(patch, "hydra_screen", False))
     c = _Compiler(prog, patch, skip)
     c.sampler_uniform(output, "prevBuffer")  # always available for prev()
     c.add_pass(output.name, c.gen(chain))

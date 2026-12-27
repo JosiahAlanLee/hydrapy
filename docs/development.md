@@ -68,6 +68,7 @@ hydrapy/live.py        CvIn/CvOut, OscIn/OscOut, Midi, Link, Probe, Soundtrack (
 hydrapy/synth.py       image quilting, Quilt frame bank
 hydrapy/export.py      GIF/MP4/PNG/ANSI, Hydra JS, Python, standalone HTML runtime, fxhash projects
 hydrapy/encoding.py    encoder discovery, selection and streaming video output
+hydrapy/hydra_js.py     the JavaScript evaluator behind it
 hydrapy/hydra_import.py Hydra JS -> patch
 hydrapy/cli.py
 patches/               numbered examples and demoscene patches; patches/models/ holds trained NCA rules

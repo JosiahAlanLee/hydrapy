@@ -313,6 +313,32 @@ def test_lenient_import_of_a_p5_sketch():
     assert np.isfinite(p.o0.chain.render(0.2, size=(32, 18))).all()
 
 
+def test_hydra_sketch_runs_as_a_program():
+    """Variables, helpers, loops and captured values survive import and both source exports."""
+    from hydrapy.hydra_import import from_hydra
+    from hydrapy.export import patch_to_python
+    p = from_hydra("""
+    const n = 3
+    let ring = (k, {speed = 0.1} = {}) => shape(k).scrollX(() => k * 0.1 + Math.sin(time * n))
+    acc = solid()
+    for (let i = 0; i < n; i++) { acc = acc.add(ring(3 + i), 1 / 4) }
+    acc.scale(1, [1, 2].fast(2), 1, 0.5, 0.5, "Hydra ignores this").out(o1)
+    let count = 0
+    update = (dt) => { count += 1 }
+    src(o1).scrollY(0.25).brightness(() => count / 100).out()
+    """, Patch(size=SIZE), lenient=False)
+    assert [t.op.name for t in p.o1.chain.transforms] == ["solid", "add", "add", "add", "scale"]
+    counter = p.o0.chain.transforms[2].args[0]
+    assert [counter(Ctx(time=t)) for t in (1, 1, 2)] == [0.01, 0.01, 0.02]     # update() runs once a frame
+    fn = p.o1.chain.transforms[2].args[0].transforms[1].args[0]
+    assert abs(fn(Ctx(time=0.5)) - (0.4 + np.sin(1.5))) < 1e-9
+    assert "(0.4 + Math.sin((time * 3)))" in H.patch_to_hydra(p) and "math.sin((_ctx.time * 3))" in patch_to_python(p)
+    # Hydra's screen: y runs down, and outputs hold 0..1
+    g = from_hydra("gradient(0).add(solid(2, 0, 0)).out()", Patch(size=SIZE))
+    frame = H.Renderer(g).step(0.0)
+    assert frame[0, 0, 1] < 0.1 < 0.9 < frame[-1, 0, 1] and frame[..., 0].max() == 1.0
+
+
 def test_fx_is_deterministic():
     a, b = Fx("ooABC"), Fx("ooABC")
     assert [a.rnd_btw(0, 1) for _ in range(5)] == [b.rnd_btw(0, 1) for _ in range(5)]
