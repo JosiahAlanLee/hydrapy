@@ -349,8 +349,9 @@ def rgb_to_hsv(rgb: np.ndarray) -> np.ndarray:
     cond = (g >= b)
     px = np.where(cond, g, b)
     py = np.where(cond, b, g)
-    pz = np.where(cond, 0.0, -1.0)
-    pw = np.where(cond, -1.0 / 3.0, 2.0 / 3.0)
+    f = np.float32                      # not float64: colorama() wraps huge saturations, where only equal rounding agrees
+    pz = np.where(cond, f(0.0), f(-1.0))
+    pw = np.where(cond, f(-1.0 / 3.0), f(2.0 / 3.0))
     # q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r))
     cond2 = (r >= px)
     qx = np.where(cond2, r, px)
@@ -366,5 +367,5 @@ def rgb_to_hsv(rgb: np.ndarray) -> np.ndarray:
 
 def hsv_to_rgb(hsv: np.ndarray) -> np.ndarray:
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    p = np.abs(np.mod(h[..., None] + np.array([1.0, 2.0 / 3.0, 1.0 / 3.0]), 1.0) * 6.0 - 3.0)
+    p = np.abs(np.mod(h[..., None] + np.array([1.0, 2.0 / 3.0, 1.0 / 3.0], dtype=np.float32), 1.0) * 6.0 - 3.0)
     return v[..., None] * (1.0 + (np.clip(p - 1.0, 0.0, 1.0) - 1.0) * s[..., None])

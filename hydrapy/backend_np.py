@@ -20,7 +20,8 @@ from .signals import Signal
 class Env:
     """Per-render-session state handed to every NumPy op."""
 
-    def __init__(self, width: int, height: int, bpm: float = 30.0, filter: str = "linear"):
+    def __init__(self, width: int, height: int, bpm: float = 30.0, filter: str = "linear", hydra_screen: bool = False):
+        self.hydra_screen = hydra_screen
         self.w, self.h = int(width), int(height)
         self.res = np.array([self.w, self.h], dtype=np.float32)
         self.bpm = bpm
@@ -42,7 +43,7 @@ class Env:
 
     def sized(self, width: int, height: int) -> "Env":
         """An Env for an output rendered at another size (Chain.out(scale=...)), sharing every buffer."""
-        e = Env(width, height, bpm=self.bpm, filter=self.filter)
+        e = Env(width, height, bpm=self.bpm, filter=self.filter, hydra_screen=self.hydra_screen)
         e.buffers, e.rings, e._frames_cache = self.buffers, self.rings, self._frames_cache
         e.ctx = self.ctx
         return e
@@ -56,6 +57,9 @@ class Env:
         return self.texture(ref) if not ring else ring[-1]
 
     def push(self, index: int, frame: np.ndarray, depth: int):
+        if self.hydra_screen:                    # see glsl.STORED_8BIT
+            frame = np.where(np.abs(frame) <= STORED_MAX, frame, np.float32(0.0))
+            frame = np.floor(np.clip(frame, 0.0, 1.0) * np.float32(255) + np.float32(0.5)) / np.float32(255)
         if not np.isfinite(frame.sum()):         # see glsl.STORED: feedback would keep a nan for good
             last = self.buffers.get(index)
             last = last if last is not None and last.shape == frame.shape else np.float32(0.0)
@@ -66,6 +70,11 @@ class Env:
         del ring[depth + 1:]
 
     def texture(self, ref: Texture) -> np.ndarray:
+        if self.hydra_screen and isinstance(ref, (Image, Video)):     # Hydra's y runs down the screen, and so do its sources
+            return (ref.array() if isinstance(ref, Image) else ref.frame_at(self.time))[::-1]
+        if self.hydra_screen and isinstance(ref, Output) and self.current_output and ref.index != self.current_output.index:
+            ring = self.rings.get(ref.index, [])                      # Hydra reads another output one frame late
+            return ring[1] if len(ring) > 1 else np.zeros((self.h, self.w, 4), dtype=np.float32)
         if hasattr(ref, "advance_np"):              # simulations: NCA, Physarum (stepped to this frame's time)
             return ref.advance_np(self, self.time)
         if hasattr(ref, "dynamic_array"):           # vector.XY phosphor preview, anything computed per frame in Python
@@ -172,7 +181,7 @@ def build(chain: Chain, env: Env) -> Callable[[np.ndarray], np.ndarray]:
     for tr in chain.transforms:
         op, args = tr.op, tr.args
         if op.np is None:
-            raise NotImplementedError(f"op {op.name!r} has no CPU implementation")
+            raise NotImplementedError(f"{op.name}() is written in GLSL only: render with --gpu, or in the live window or HTML page")
         if op.kind != "src" and f is None:
             raise ValueError(f"a chain must start with a source, not .{op.name}()")
 
@@ -286,7 +295,8 @@ class Renderer:
         self.patch = patch or default_patch()
         self.size = tuple(size or self.patch.size)
         self.fps = float(fps)
-        self.env = Env(self.size[0], self.size[1], bpm=self.patch.bpm, filter=filter)
+        hydra = getattr(self.patch, "hydra_screen", False)
+        self.env = Env(self.size[0], self.size[1], bpm=self.patch.bpm, filter="nearest" if hydra else filter, hydra_screen=hydra)
         self.frame = 0
         self.clock = RenderClock(self.fps)
         self._compiled: dict[Output, Callable] = {}
@@ -321,7 +331,8 @@ class Renderer:
                 env.current_output = o
                 with np.errstate(all="ignore"):       # a parameter at 0 divides by it, as on the GPU
                     frame = self._compiled[o][1](env.base_st).astype(np.float32)
-                self.env.push(o.index, frame, self.depth.get(o.index, 0))
+                env.current_output = None
+                self.env.push(o.index, frame, self.depth.get(o.index, 1 if self.env.hydra_screen else 0))
         self.frame += 1
         for pr in self.patch.probes:
             if hasattr(pr, "advance"):
@@ -345,7 +356,7 @@ class Renderer:
         out = self.env.texture(self.patch.display)
         if out.shape[:2] != (self.env.h, self.env.w):          # a scaled output, brought back to the frame
             out = self.env.sample(out, self.env.base_st).astype(np.float32)
-        return out[::-1]
+        return out if self.env.hydra_screen else out[::-1]
 
     def frames(self, n: int, start: float = 0.0):
         """Yield n uint8 RGB frames (H, W, 3), row 0 = top."""

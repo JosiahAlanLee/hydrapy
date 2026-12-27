@@ -50,6 +50,8 @@ def capabilities(patch, target='html'):
         if isinstance(obj, Op):
             if obj.cpu_only and target in ('gl', 'html'):
                 note(path, 'unavailable', 'CPU-only operator; choose CPU rendering or replace it.')
+            if obj.np is None and target == 'cpu':
+                note(path, 'unavailable', 'Written in GLSL only; choose GPU rendering.')
             if target == 'hydra' and not obj.hydra:
                 note(path, 'unavailable', 'Not part of Hydra JavaScript; use standalone HTML or video.')
         if target == 'cpu' and isinstance(obj, Camera):
@@ -59,7 +61,7 @@ def capabilities(patch, target='html'):
                 note(path, 'requires baking', 'Python-computed texture; bake a finite sequence into a Bank first.')
             if isinstance(obj, (LiveValue, TrigPhase)):
                 note(path, 'fixed value', 'Live hardware input becomes a fixed value in this export.')
-            if isinstance(obj, Fn):
+            if isinstance(obj, Fn) and getattr(obj, 'js_source', None) is None:
                 note(path, 'baked loop', f'Python function sampled at {obj.bake_rate:g} Hz over {obj.bake_seconds:g}s, then looped.')
             elif callable(obj) and not isinstance(obj, (Signal, Chain, Texture, Op)):
                 note(path, 'baked loop', 'Python callable becomes a sampled, looping table.')
